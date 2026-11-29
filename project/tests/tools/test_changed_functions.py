@@ -128,7 +128,5 @@ def test_changed_mutants_keeps_only_mutants_on_added_lines(
     ]
     # 変異の無いファイル（meta が無い）は飛ばす
     _write(tmp_path / "src", {"app/b.py": "def h() -> int:\n    return 1\n"})
-    assert changed_functions.main(
-        ["--base", "base", "--head", "src", "--mutants", "mutants"]
-    ) == 0
+    assert changed_functions.main(["--base", "base", "--head", "src", "--mutants", "mutants"]) == 0
     assert capsys.readouterr().out == "app.a.x_f__mutmut_3\napp.a.x_f__mutmut_4\n"
