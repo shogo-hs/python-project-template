@@ -11,7 +11,7 @@ permissions:
   contents: read
 
 env:
-  # mutation ジョブが変異を流す時間の上限（分）。超えたら打ち切り、そこまでに確かめた分をコメントする（テンプレート ADR 0011・0012）
+  # mutation ジョブが変異を流す時間の上限（分。整数で書く）。超えたら打ち切り、そこまでに確かめた分をコメントする（テンプレート ADR 0011・0012）
   # 変えるときは、このファイルを書き換えず、リポジトリの変数（Settings → Variables）に同じ名前で入れる
   MUTATION_TIMEOUT_MINUTES: ${{ vars.MUTATION_TIMEOUT_MINUTES || 15 }}
 

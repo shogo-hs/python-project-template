@@ -75,8 +75,9 @@ def added_lines(old: Path, new: Path) -> set[int]:
         old: 変更前のファイル。無ければ、すべての行を足したものとして扱う。
         new: 変更後のファイル。
     """
-    before = old.read_text(encoding="utf-8").splitlines() if old.exists() else []
-    after = new.read_text(encoding="utf-8").splitlines()
+    # str の splitlines は改ページ（\x0c）などでも切り、mutmut や ast と行番号がずれる。bytes は改行でだけ切る
+    before = old.read_bytes().splitlines() if old.exists() else []
+    after = new.read_bytes().splitlines()
     # autojunk を切らないと、空行のように何度も出る行を突き合わせから外し、変えていない行まで変えた行に数える
     opcodes = difflib.SequenceMatcher(None, before, after, autojunk=False).get_opcodes()
     return {j + 1 for tag, _, _, j1, j2 in opcodes if tag != "equal" for j in range(j1, j2)}
@@ -97,10 +98,12 @@ def changed_mutants(base: Path, head: Path, mutants: Path) -> list[str]:
     """
     wanted = set(changed(base, head))
     names: list[str] = []
+    read = 0
     for path in sorted(head.rglob("*.py")):
         meta = mutants / f"{path}.meta"
         if not meta.exists():
             continue
+        read += 1
         lines = added_lines(base / path.relative_to(head), path)
         spans = json.loads(meta.read_text(encoding="utf-8"))["source_span_by_key"]
         names += [
@@ -108,6 +111,11 @@ def changed_mutants(base: Path, head: Path, mutants: Path) -> list[str]:
             for name, (start, _, end, _) in spans.items()
             if name.rpartition("__mutmut_")[0] in wanted and lines & set(range(start, end + 1))
         ]
+    # mutmut は変異を入れるファイルには関数が無くても .meta を書く。1 つも無いのは、head の渡し方か mutmut の置き場所が違うとき
+    if wanted and not read:
+        raise FileNotFoundError(
+            f"{mutants} に {head} のファイルの .meta が 1 つも無い（先に mutmut run を流し、--head は source_paths と同じ書き方で渡す）"
+        )
     return names
 
 

@@ -93,6 +93,9 @@ def test_added_lines_counts_added_and_replaced_lines_of_the_new_side(tmp_path: P
     assert changed_functions.added_lines(root / "old.py", root / "new.py") == {3, 6}
     assert changed_functions.added_lines(root / "old.py", root / "old.py") == set()
     assert changed_functions.added_lines(root / "missing.py", root / "new.py") == {1, 2, 3, 4, 5, 6}
+    # 改ページは行の区切りに数えない（mutmut と ast の行番号に合わせる）
+    root = _write(tmp_path, {"old.py": 'x = "\x0c"\ny = 1\n', "new.py": 'x = "\x0c"\ny = 2\n'})
+    assert changed_functions.added_lines(root / "old.py", root / "new.py") == {2}
 
 
 def test_changed_mutants_keeps_only_mutants_on_added_lines(
@@ -130,3 +133,6 @@ def test_changed_mutants_keeps_only_mutants_on_added_lines(
     _write(tmp_path / "src", {"app/b.py": "def h() -> int:\n    return 1\n"})
     assert changed_functions.main(["--base", "base", "--head", "src", "--mutants", "mutants"]) == 0
     assert capsys.readouterr().out == "app.a.x_f__mutmut_3\napp.a.x_f__mutmut_4\n"
+    # 変えた関数があるのに .meta を 1 つも読めないときは、0 個と言わずに止まる
+    with pytest.raises(FileNotFoundError):
+        changed_functions.changed_mutants(Path("base"), Path("src"), Path("elsewhere"))

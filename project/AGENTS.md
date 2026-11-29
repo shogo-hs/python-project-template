@@ -50,7 +50,7 @@ Codex と Claude Code が共通で読むエージェント向けの規約（Clau
 - PR には CI（`mutation` ジョブ）が、PR で足した・変えた行にわざと入れた変異のうちテストが落とせなかったものをコメントする（変えた関数の中でも、変えていない行には変異を入れない）。条件・境界・戻り値・順序が変わる変異にはテストを足す。文言だけの変化や結果の変わらない書き換えは残してよく、生き残りを減らすためだけのテスト（help の文言を確かめるなど）は書かない。
 - `mutation` ジョブは、下書き（draft）の PR では走らない。作業中は下書きで push し、見てもらう段で下書きを外す。
 - CI は変異を流すのを上限（既定は 15 分。GitHub のリポジトリの変数 `MUTATION_TIMEOUT_MINUTES` で変えられる）で打ち切る。コメントに「確かめていない変異」が出たら、その名前を手元で `uv run mutmut run` に渡して流す。
-- 手元では `uv run mutmut run '<モジュール>.x_<関数>__mutmut_*'`（メソッドは `'<モジュール>.xǁ<クラス>ǁ<メソッド>__mutmut_*'`、モジュール全体は `'<モジュール>.x*'`）と `uv run mutmut results` で、変えた関数の変異を全部見る（CI と同じ、変えた行の変異だけを流すなら、一度流して `mutants/` を作ってから `uv run python tools/changed_functions.py --base <変更前の src> --head src --mutants mutants` が出す名前を `uv run mutmut run` に渡す）。テストを変えても前回の結果は消えないので、流す前に `mutants/` を消す。
+- 手元では `uv run mutmut run '<モジュール>.x_<関数>__mutmut_*'`（メソッドは `'<モジュール>.xǁ<クラス>ǁ<メソッド>__mutmut_*'`、モジュール全体は `'<モジュール>.x*'`）と `uv run mutmut results` で、変えた関数の変異を全部見る。CI と同じ、変えた行の変異だけを流すなら、`mutants/` を消す → `uv run mutmut run __prepare_only__`（準備だけをして `nothing matches` で止まるのが正常）→ `uv run python tools/changed_functions.py --base <変更前の src> --head src --mutants mutants` が出す名前を `uv run mutmut run` に渡す、の順に流す。テストを変えても前回の結果は消えないので、流す前に `mutants/` を消す。
 
 ## 環境変数と秘密情報
 
