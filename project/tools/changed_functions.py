@@ -2,6 +2,7 @@
 
 CI の `mutation` ジョブが、PR で足した・変えた行に入る変異だけを流すのに使う（テンプレート ADR 0012）。
 関数を選ぶのが 1 段目、その関数の変異のうち元の行が足した・変えた行に入るものを選ぶのが 2 段目（`--mutants`）。
+足した・変えた行は、base と head の同じ名前の関数どうしの行を突き合わせて決める。
 見るのは mutmut が変異を入れる範囲と同じで、モジュール直下の関数と、モジュール直下のクラスのメソッド
 （関数の中の関数は外側の関数の一部として比べる。クラスの中のクラスと `if` / `try` の中の定義は見ない）。
 構文木で比べるので、コメント・空行・整形だけの変更と、行がずれただけの関数は出ない。
@@ -22,28 +23,45 @@ from pathlib import Path
 _FUNC = ast.FunctionDef | ast.AsyncFunctionDef
 
 
-def functions(path: Path) -> dict[str, str]:
-    """1 つのファイルの関数・メソッドを読む。
+def definitions(path: Path) -> dict[str, ast.FunctionDef | ast.AsyncFunctionDef]:
+    """1 つのファイルの、mutmut が変異を入れる範囲の関数・メソッドの定義を読む。
 
     Args:
         path: `.py` ファイル。無い・構文エラーで読めないときは、関数が 1 つも無いものとして扱う。
 
     Returns:
-        mutmut の名前（`x_<関数>` か `xǁ<クラス>ǁ<メソッド>`）から、その定義の構文木の文字列への対応。
+        mutmut の名前（`x_<関数>` か `xǁ<クラス>ǁ<メソッド>`）から、その定義の構文木への対応。
     """
     try:
         tree = ast.parse(path.read_bytes())
     except (SyntaxError, ValueError, OSError):
         return {}
-    found: dict[str, str] = {}
+    found: dict[str, ast.FunctionDef | ast.AsyncFunctionDef] = {}
     for node in tree.body:
         if isinstance(node, _FUNC):
-            found[f"x_{node.name}"] = ast.dump(node)
+            found[f"x_{node.name}"] = node
         elif isinstance(node, ast.ClassDef):
             for method in node.body:
                 if isinstance(method, _FUNC):
-                    found[f"xǁ{node.name}ǁ{method.name}"] = ast.dump(method)
+                    found[f"xǁ{node.name}ǁ{method.name}"] = method
     return found
+
+
+def functions(path: Path) -> dict[str, str]:
+    """1 つのファイルの関数・メソッドを、構文木の文字列で読む。
+
+    Args:
+        path: `.py` ファイル。無い・構文エラーで読めないときは、関数が 1 つも無いものとして扱う。
+
+    Returns:
+        mutmut の名前から、その定義の構文木の文字列（`ast.dump`）への対応。
+    """
+    return {key: ast.dump(node) for key, node in definitions(path).items()}
+
+
+def _module(path: Path, root: Path) -> str:
+    """`root` の下のファイルの、mutmut の名前に使うモジュール名（`__init__.py` はパッケージの名前）。"""
+    return ".".join(path.relative_to(root).with_suffix("").parts).removesuffix(".__init__")
 
 
 def changed(base: Path, head: Path) -> list[str]:
@@ -59,28 +77,35 @@ def changed(base: Path, head: Path) -> list[str]:
     """
     names: list[str] = []
     for path in sorted(head.rglob("*.py")):
-        rel = path.relative_to(head)
-        module = ".".join(rel.with_suffix("").parts).removesuffix(".__init__")
-        old = functions(base / rel)
+        module = _module(path, head)
+        old = functions(base / path.relative_to(head))
         names += [
             f"{module}.{key}" for key, dump in functions(path).items() if old.get(key) != dump
         ]
     return names
 
 
-def added_lines(old: Path, new: Path) -> set[int]:
-    """`new` の行のうち、`old` から足した・変えた行の番号（1 から数える）を返す。
+def _lines(
+    path: Path, node: ast.FunctionDef | ast.AsyncFunctionDef | None
+) -> tuple[int, list[bytes]]:
+    """定義の最初の行（デコレーターを含む）の番号と、定義の行を返す。`node` が無ければ `(1, [])`。"""
+    if node is None:
+        return 1, []
+    first = min([node.lineno] + [d.lineno for d in node.decorator_list])
+    # str の splitlines は改ページ（\x0c）などでも切り、mutmut や ast と行番号がずれる。bytes は改行でだけ切る
+    return first, path.read_bytes().splitlines()[first - 1 : node.end_lineno]
+
+
+def added_lines(before: list[bytes], after: list[bytes]) -> set[int]:
+    """`after` の行のうち、`before` から足した・変えた行の位置（0 から数える）を返す。
 
     Args:
-        old: 変更前のファイル。無ければ、すべての行を足したものとして扱う。
-        new: 変更後のファイル。
+        before: 変更前の行。
+        after: 変更後の行。
     """
-    # str の splitlines は改ページ（\x0c）などでも切り、mutmut や ast と行番号がずれる。bytes は改行でだけ切る
-    before = old.read_bytes().splitlines() if old.exists() else []
-    after = new.read_bytes().splitlines()
     # autojunk を切らないと、空行のように何度も出る行を突き合わせから外し、変えていない行まで変えた行に数える
     opcodes = difflib.SequenceMatcher(None, before, after, autojunk=False).get_opcodes()
-    return {j + 1 for tag, _, _, j1, j2 in opcodes if tag != "equal" for j in range(j1, j2)}
+    return {j for tag, _, _, j1, j2 in opcodes if tag != "equal" for j in range(j1, j2)}
 
 
 def changed_mutants(base: Path, head: Path, mutants: Path) -> list[str]:
@@ -104,7 +129,15 @@ def changed_mutants(base: Path, head: Path, mutants: Path) -> list[str]:
         if not meta.exists():
             continue
         read += 1
-        lines = added_lines(base / path.relative_to(head), path)
+        old_path = base / path.relative_to(head)
+        old_defs = definitions(old_path)
+        lines: set[int] = set()
+        # 同じ名前の関数どうしで突き合わせる。ファイル全体で比べると、消した別の関数の同じ文字列の行と組まれ、変えた行を見落とす
+        for key, node in definitions(path).items():
+            if f"{_module(path, head)}.{key}" in wanted:
+                first, new = _lines(path, node)
+                _, old = _lines(old_path, old_defs.get(key))
+                lines |= {first + j for j in added_lines(old, new)}
         spans = json.loads(meta.read_text(encoding="utf-8"))["source_span_by_key"]
         names += [
             name
