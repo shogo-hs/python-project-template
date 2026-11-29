@@ -11,7 +11,7 @@ permissions:
   contents: read
 
 env:
-  # mutation ジョブが変異を流す時間の上限（分）。超えたら打ち切り、そこまでに確かめた分をコメントする（テンプレート ADR 0011）
+  # mutation ジョブが変異を流す時間の上限（分。整数で書く）。超えたら打ち切り、そこまでに確かめた分をコメントする（テンプレート ADR 0011・0012）
   # 変えるときは、このファイルを書き換えず、リポジトリの変数（Settings → Variables）に同じ名前で入れる
   MUTATION_TIMEOUT_MINUTES: ${{ vars.MUTATION_TIMEOUT_MINUTES || 15 }}
 
@@ -57,7 +57,7 @@ jobs:
       - name: Pytest
         run: uv run pytest -q
 
-  # PR で中身を変えた src/ の関数・メソッドにだけ変異を入れ、テストが落とせなかった変異を PR にコメントする（テンプレート ADR 0010・0011）
+  # PR で足した・変えた src/ の行に入る変異だけを流し、テストが落とせなかった変異を PR にコメントする（テンプレート ADR 0010・0012）
   # 生き残りには文言や結果の変わらない書き換えも混ざるので、CI は落とさない
   # 下書きの PR では走らせない（作業中の push のたびに長いジョブが走るのを避ける。下書きを外すと走る）
   mutation:
@@ -86,68 +86,88 @@ jobs:
         run: uv sync --locked --dev
 
       # checkout が取り出すのは PR の merge commit。第 1 親が、比べるべき base になる
-      - name: Mutate changed functions
+      - name: Mutate changed lines
         run: |
           git worktree add ../base HEAD^1
           python tools/changed_functions.py --base ../base/src --head src > changed.txt
           mapfile -t functions < changed.txt
-          {
-            echo "<!-- mutation-survivors -->"
-            echo "## ミューテーションテスト"
-            echo
-            if [ ${#functions[@]} -eq 0 ]; then
-              echo "src/ の関数・メソッドの中身に変更が無いので、変異を入れていない。"
-            else
-              # 変異の名前は <関数の名前>__mutmut_N。上限で打ち切ると 124（TERM で止まらず KILL したら 137）が返る
-              status=0
-              timeout -k 10 "${MUTATION_TIMEOUT_MINUTES}m" uv run mutmut run "${functions[@]/%/__mutmut_*}" > mutmut.log 2>&1 || status=$?
-              timed_out=""
-              if [ "$status" -eq 124 ] || [ "$status" -eq 137 ]; then
-                timed_out="上限の ${MUTATION_TIMEOUT_MINUTES} 分で打ち切った"
-              elif [ "$status" -ne 0 ] && ! grep -q "nothing matches" mutmut.log; then
-                cat mutmut.log >&2
-                exit 1
-              fi
-              if ! uv run mutmut results --all true > results.txt 2> results.err; then
-                # 打ち切りが mutmut の結果の書き込みと重なると、結果のファイルが途中で切れて読めなくなる
-                if [ -z "$timed_out" ]; then cat results.err >&2; exit 1; fi
-                echo "中身を変えた関数・メソッドは ${#functions[@]} 個ある。${timed_out}ときに mutmut の結果のファイルが壊れ、確かめた分を読めなかった。ジョブを流し直すか、手元で \`uv run mutmut run '<関数>__mutmut_*'\` を流して確かめる。"
-              else
-                # mutmut results は全部の関数の変異を出すので、変えた関数の分だけを「状態・関数・変異」の形で取り出す
-                awk -F': ' -v OFS='\t' '
-                  NR == FNR { want[$0]; next }
-                  { name = $1; gsub(/ /, "", name); fn = name; sub(/__mutmut_[0-9]+$/, "", fn); if (fn in want) print $2, fn, name }
-                ' changed.txt results.txt > mutants.tsv
-                count() { awk -F'\t' -v s="$1" '$1 == s' mutants.tsv | wc -l; }
-                mapfile -t survived < <(awk -F'\t' '$1 == "survived" { print $3 }' mutants.tsv)
-                echo "中身を変えた関数・メソッド ${#functions[@]} 個のうち $(cut -f2 mutants.tsv | sort -u | wc -l) 個に、変異を $(wc -l < mutants.tsv) 個入れた。テストが落とせなかった変異が ${#survived[@]} 個、呼ぶテストが無くて確かめられなかった変異が $(count "no tests") 個ある。"
-                echo "条件・境界・戻り値・順序が変わるものはテストの穴なので、テストを足す。文言だけの変化や、結果の変わらない書き換えは残してよい。"
-                if [ -n "$timed_out" ]; then
-                  echo
-                  echo "${timed_out}ので、変異 $(count "not checked") 個は確かめていない。手元で \`uv run mutmut run '<関数>__mutmut_*'\` を流して確かめる。"
-                  printf '\n<details><summary>確かめていない変異が残っている関数</summary>\n\n```\n'
-                  awk -F'\t' '$1 == "not checked" { print $2 }' mutants.tsv | sort -u
-                  printf '```\n\n</details>\n'
-                fi
-                for s in "${survived[@]}"; do
-                  printf '\n<details><summary><code>%s</code></summary>\n\n```diff\n' "$s"
-                  uv run mutmut show "$s" | grep -v '^#'
-                  printf '```\n\n</details>\n'
-                done
-              fi
-            fi
-          } > mutation.md
-          # コメントの上限（65,536 文字）に収める
-          if [ "$(wc -c < mutation.md)" -gt 60000 ]; then
-            head -c 60000 mutation.md > mutation.tmp && printf '\n\n（長いので省いた。続きは手元の uv run mutmut results で見る）\n' >> mutation.tmp
-            mv mutation.tmp mutation.md
+          exec > mutation.md
+          echo "<!-- mutation-survivors -->"
+          echo "## ミューテーションテスト"
+          echo
+          if [ ${#functions[@]} -eq 0 ]; then
+            echo "src/ の関数・メソッドの中身に変更が無いので、変異を入れていない。"
+            exit 0
           fi
+          # 上限は、準備（変異の生成と、どのテストがどの関数を通るかの記録）と変異を流すのを合わせた時間
+          deadline=$((SECONDS + MUTATION_TIMEOUT_MINUTES * 60))
+          left() { echo "$((deadline > SECONDS ? deadline - SECONDS : 1))s"; }
+          # 上限で打ち切ると 124（TERM で止まらず KILL したら 137）が返る
+          stopped() { [ "$1" -eq 124 ] || [ "$1" -eq 137 ]; }
+          # 1 回目は、どの変異にも合わない名前を渡し、準備だけをさせて止める。mutants/ に変異ごとの元の行が残る
+          status=0
+          timeout -k 10 "$(left)" uv run mutmut run __prepare_only__ > mutmut.log 2>&1 || status=$?
+          if stopped "$status"; then
+            echo "中身を変えた関数・メソッドは ${#functions[@]} 個ある。上限の ${MUTATION_TIMEOUT_MINUTES} 分で準備（変異の生成と、どのテストがどの関数を通るかの記録）が終わらず、変異を 1 個も流していない。リポジトリの変数 \`MUTATION_TIMEOUT_MINUTES\` を上げる。"
+            exit 0
+          elif ! grep -q "nothing matches" mutmut.log; then
+            cat mutmut.log >&2
+            exit 1
+          fi
+          # 変えた関数の変異のうち、壊す元の行が PR で足した・変えた行に入るものだけを流す
+          python tools/changed_functions.py --base ../base/src --head src --mutants mutants > targets.txt
+          mapfile -t targets < targets.txt
+          if [ ${#targets[@]} -eq 0 ]; then
+            echo "中身を変えた関数・メソッドは ${#functions[@]} 個あるが、足した・変えた行に入る変異が無いので、流していない（行を消しただけか、mutmut が変異を入れない行だけを変えた）。"
+            exit 0
+          fi
+          status=0
+          timeout -k 10 "$(left)" uv run mutmut run "${targets[@]}" > mutmut.log 2>&1 || status=$?
+          timed_out=""
+          if stopped "$status"; then
+            timed_out="上限の ${MUTATION_TIMEOUT_MINUTES} 分で打ち切った"
+          elif [ "$status" -ne 0 ]; then
+            cat mutmut.log >&2
+            exit 1
+          fi
+          if ! uv run mutmut results --all true > results.txt 2> results.err; then
+            # 打ち切りが mutmut の結果の書き込みと重なると、結果のファイルが途中で切れて読めなくなる
+            if [ -z "$timed_out" ]; then cat results.err >&2; exit 1; fi
+            echo "足した・変えた行に入る変異は ${#targets[@]} 個ある。${timed_out}ときに mutmut の結果のファイルが壊れ、確かめた分を読めなかった。ジョブを流し直すか、手元で \`uv run python tools/changed_functions.py --base <変更前の src> --head src --mutants mutants\` が出す変異の名前を \`uv run mutmut run\` に渡して流す。"
+            exit 0
+          fi
+          # mutmut results は全部の変異を出すので、流した変異の分だけを「状態・関数・変異」の形で取り出す
+          awk -F': ' -v OFS='\t' '
+            NR == FNR { want[$0]; next }
+            { name = $1; gsub(/ /, "", name); fn = name; sub(/__mutmut_[0-9]+$/, "", fn); if (name in want) print $2, fn, name }
+          ' targets.txt results.txt > mutants.tsv
+          count() { awk -F'\t' -v s="$1" '$1 == s' mutants.tsv | wc -l; }
+          mapfile -t survived < <(awk -F'\t' '$1 == "survived" { print $3 }' mutants.tsv)
+          echo "中身を変えた関数・メソッド ${#functions[@]} 個のうち $(cut -f2 mutants.tsv | sort -u | wc -l) 個に、PR で足した・変えた行に入る変異が $(wc -l < mutants.tsv) 個あった（変えていない行の変異は流さず、ここにも出さない）。テストが落とせなかった変異が ${#survived[@]} 個、呼ぶテストが無くて確かめられなかった変異が $(count "no tests") 個ある。"
+          echo "条件・境界・戻り値・順序が変わるものはテストの穴なので、テストを足す。文言だけの変化や、結果の変わらない書き換えは残してよい。"
+          if [ -n "$timed_out" ]; then
+            echo
+            echo "${timed_out}ので、変異 $(count "not checked") 個は確かめていない。手元で、下の名前を \`uv run mutmut run\` に渡して流す。"
+            printf '\n<details><summary>確かめていない変異</summary>\n\n```\n'
+            awk -F'\t' '$1 == "not checked" { print $3 }' mutants.tsv
+            printf '```\n\n</details>\n'
+          fi
+          for s in "${survived[@]}"; do
+            printf '\n<details><summary><code>%s</code></summary>\n\n```diff\n' "$s"
+            uv run mutmut show "$s" | grep -v '^#'
+            printf '```\n\n</details>\n'
+          done
 
       - name: Comment on PR
         env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
         run: |
+          # コメントの上限（65,536 文字）に収める
+          if [ "$(wc -c < mutation.md)" -gt 60000 ]; then
+            head -c 60000 mutation.md > mutation.tmp && printf '\n\n（長いので省いた。続きは手元の uv run mutmut results で見る）\n' >> mutation.tmp
+            mv mutation.tmp mutation.md
+          fi
           id=$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments" --paginate \
             --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("<!-- mutation-survivors -->"))) | .id' | head -n 1)
           if [ -n "$id" ]; then
