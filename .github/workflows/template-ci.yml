@@ -46,6 +46,15 @@ jobs:
       - name: Generate a project from this revision
         run: uvx --from copier==9.19.1 copier copy --vcs-ref HEAD --defaults -d project_name=ci-sample . "$RUNNER_TEMP/ci-sample"
 
+      # 生成先の pre-commit が取ってくるフック（pre-commit-hooks・uv-pre-commit）の環境を、次の実行に持ち越す。
+      # 生成先の mutation ジョブが actions/cache を使うので、上の版の照合のためにも根で同じ版を使う
+      - name: Restore pre-commit hooks
+        id: pre-commit-cache
+        uses: actions/cache/restore@v6.1.0
+        with:
+          path: ~/.cache/pre-commit
+          key: pre-commit-${{ hashFiles('project/.pre-commit-config.yaml') }}
+
       - name: Quality gates on the generated project
         working-directory: ${{ runner.temp }}/ci-sample
         run: |
@@ -54,6 +63,13 @@ jobs:
           uv sync --locked --dev
           uv run pre-commit run --all-files
           uv run pytest -q
+
+      - name: Save pre-commit hooks
+        if: steps.pre-commit-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6.1.0
+        with:
+          path: ~/.cache/pre-commit
+          key: ${{ steps.pre-commit-cache.outputs.cache-primary-key }}
 
       - name: Lint workflows
         run: uvx --from actionlint-py actionlint .github/workflows/*.yml "$RUNNER_TEMP"/ci-sample/.github/workflows/*.yml
