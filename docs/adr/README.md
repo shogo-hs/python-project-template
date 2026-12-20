@@ -41,3 +41,4 @@
 - [0011: ミューテーションテストの範囲を PR で中身を変えた関数に絞り、時間の上限を付ける](./0011-mutation-testing-on-changed-functions.md) - 承認済み(accepted)（流す範囲とコメントの数え方は 0012 で置き換えた）
 - [0012: ミューテーションテストで流す変異を、PR で足した・変えた行に入るものに絞る](./0012-mutation-testing-on-changed-lines.md) - 承認済み(accepted)
 - [0013: 生成先の CI の実行先を、非公開のリポジトリだけリポジトリの変数で自宅の self-hosted runner に切り替えられるようにする](./0013-switch-to-home-runner-by-variable.md) - 承認済み(accepted)
+- [0014: 変異テストは手元で流さず、CI の mutation ジョブの結果だけを見る](./0014-mutation-testing-ci-only.md) - 承認済み(accepted)

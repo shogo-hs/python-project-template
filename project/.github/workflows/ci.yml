@@ -146,7 +146,7 @@ jobs:
           if ! uv run mutmut results --all true > results.txt 2> results.err; then
             # 打ち切りが mutmut の結果の書き込みと重なると、結果のファイルが途中で切れて読めなくなる
             if [ -z "$timed_out" ]; then cat results.err >&2; exit 1; fi
-            echo "足した・変えた行に入る変異は ${#targets[@]} 個ある。${timed_out}ときに mutmut の結果のファイルが壊れ、確かめた分を読めなかった。ジョブを流し直すか、手元で \`uv run python tools/changed_functions.py --base <変更前の src> --head src --mutants mutants\` が出す変異の名前を \`uv run mutmut run\` に渡して流す。"
+            echo "足した・変えた行に入る変異は ${#targets[@]} 個ある。${timed_out}ときに mutmut の結果のファイルが壊れ、確かめた分を読めなかった。ジョブを流し直す。"
             exit 0
           fi
           # mutmut results は全部の変異を出すので、流した変異の分だけを「状態・関数・変異」の形で取り出す
@@ -178,7 +178,7 @@ jobs:
         run: |
           # コメントの上限（65,536 文字）に収める
           if [ "$(wc -c < mutation.md)" -gt 60000 ]; then
-            head -c 60000 mutation.md > mutation.tmp && printf '\n\n（長いので省いた。続きは手元の uv run mutmut results で見る）\n' >> mutation.tmp
+            head -c 60000 mutation.md > mutation.tmp && printf '\n\n（長いので、ここから先は省いた）\n' >> mutation.tmp
             mv mutation.tmp mutation.md
           fi
           id=$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments" --paginate \
