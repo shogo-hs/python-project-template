@@ -19,9 +19,15 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+# 各ジョブの実行先。非公開のリポジトリで、リポジトリの変数 USE_HOME_RUNNER が true（大文字小文字は区別しない）のときだけ、
+# 自宅の self-hosted runner（ラベル home-ci）で流す。PR は、同じリポジトリのブランチからのものだけ（fork からの PR は GitHub の runner）。
+# 公開のリポジトリ・変数が無いか true 以外・payload に repository の無いイベント（schedule など）は GitHub の runner（テンプレート ADR 0013）
 jobs:
   quality:
-    runs-on: ubuntu-latest
+    runs-on: >-
+      ${{ fromJSON(github.event.repository.private && vars.USE_HOME_RUNNER == 'true'
+      && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+      && '["self-hosted","linux","x64","home-ci"]' || '["ubuntu-latest"]') }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -34,7 +40,8 @@ jobs:
       - name: Set up uv
         uses: astral-sh/setup-uv@v10.3.3
         with:
-          enable-cache: true
+          # GitHub のキャッシュは GitHub の runner でだけ使う。self-hosted では runner の手元に残る uv のキャッシュを使う
+          enable-cache: ${{ runner.environment == 'github-hosted' }}
 
       - name: Sync dependencies
         run: uv sync --locked --dev
@@ -62,7 +69,10 @@ jobs:
   # 下書きの PR では走らせない（作業中の push のたびに長いジョブが走るのを避ける。下書きを外すと走る）
   mutation:
     if: github.event_name == 'pull_request' && !github.event.pull_request.draft && github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: ubuntu-latest
+    runs-on: >-
+      ${{ fromJSON(github.event.repository.private && vars.USE_HOME_RUNNER == 'true'
+      && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+      && '["self-hosted","linux","x64","home-ci"]' || '["ubuntu-latest"]') }}
     permissions:
       contents: read
       pull-requests: write
@@ -80,7 +90,8 @@ jobs:
       - name: Set up uv
         uses: astral-sh/setup-uv@v10.3.3
         with:
-          enable-cache: true
+          # GitHub のキャッシュは GitHub の runner でだけ使う。self-hosted では runner の手元に残る uv のキャッシュを使う
+          enable-cache: ${{ runner.environment == 'github-hosted' }}
 
       - name: Sync dependencies
         run: uv sync --locked --dev
@@ -88,8 +99,10 @@ jobs:
       # checkout が取り出すのは PR の merge commit。第 1 親が、比べるべき base になる
       - name: Mutate changed lines
         run: |
-          git worktree add ../base HEAD^1
-          python tools/changed_functions.py --base ../base/src --head src > changed.txt
+          # self-hosted の runner は作業場所を次のジョブに残すので、毎回空になる runner.temp に置き、前のジョブの登録を消してから足す
+          git worktree prune
+          git worktree add "$RUNNER_TEMP/base" HEAD^1
+          python tools/changed_functions.py --base "$RUNNER_TEMP/base/src" --head src > changed.txt
           mapfile -t functions < changed.txt
           exec > mutation.md
           echo "<!-- mutation-survivors -->"
@@ -115,7 +128,7 @@ jobs:
             exit 1
           fi
           # 変えた関数の変異のうち、壊す元の行が PR で足した・変えた行に入るものだけを流す
-          python tools/changed_functions.py --base ../base/src --head src --mutants mutants > targets.txt
+          python tools/changed_functions.py --base "$RUNNER_TEMP/base/src" --head src --mutants mutants > targets.txt
           mapfile -t targets < targets.txt
           if [ ${#targets[@]} -eq 0 ]; then
             echo "中身を変えた関数・メソッドは ${#functions[@]} 個あるが、足した・変えた行に入る変異が無いので、流していない（行を消しただけか、mutmut が変異を入れない行だけを変えた）。"
@@ -176,11 +189,19 @@ jobs:
             gh pr comment "$PR" --body-file mutation.md
           fi
 
+      # 比較用の worktree を外す。self-hosted では作業場所が次のジョブに残るため（外せなくても、次のジョブが prune してから足す）
+      - name: Remove base worktree
+        if: always()
+        run: git worktree remove --force "$RUNNER_TEMP/base" || true
+
   # PR ごとに、増えた・消えた関数と依存の増減をレビューする人にコメントで出す（テンプレート ADR 0007）
   code-graph:
     # fork からの PR はトークンが読み取り専用でコメントを書けないので走らせない
     if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: ubuntu-latest
+    runs-on: >-
+      ${{ fromJSON(github.event.repository.private && vars.USE_HOME_RUNNER == 'true'
+      && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+      && '["self-hosted","linux","x64","home-ci"]' || '["ubuntu-latest"]') }}
     permissions:
       contents: read
       pull-requests: write
@@ -198,8 +219,10 @@ jobs:
       # checkout が取り出すのは PR の merge commit。第 1 親が、比べるべき base になる
       - name: Build relation diff
         run: |
-          git worktree add ../base HEAD^1
-          python tools/code_graph.py --base ../base/src --head src > code-graph.md
+          # self-hosted の runner は作業場所を次のジョブに残すので、毎回空になる runner.temp に置き、前のジョブの登録を消してから足す
+          git worktree prune
+          git worktree add "$RUNNER_TEMP/base" HEAD^1
+          python tools/code_graph.py --base "$RUNNER_TEMP/base/src" --head src > code-graph.md
 
       - name: Comment on PR
         env:
@@ -213,3 +236,8 @@ jobs:
           else
             gh pr comment "$PR" --body-file code-graph.md
           fi
+
+      # 比較用の worktree を外す。self-hosted では作業場所が次のジョブに残るため（外せなくても、次のジョブが prune してから足す）
+      - name: Remove base worktree
+        if: always()
+        run: git worktree remove --force "$RUNNER_TEMP/base" || true

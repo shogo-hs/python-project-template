@@ -41,6 +41,39 @@ uvx copier update --defaults # 作業ツリーが空の状態で流す。衝突�
 
 README・vision.md・`docs/adr/`（README・0001・0002）・`.env.example`・smoke テスト・Issue のテンプレートはチームのもので、更新では扱わない（消してあっても作り直さない）。`copier recopy` は使わない（生成のやり直しとして扱われ、チームが消したファイルが戻る）。それ以外（AGENTS.md・手順書・`tools/`・CI・pre-commit・pyproject.toml・PR のテンプレート）はテンプレートに追従する。
 
+## 自宅の self-hosted runner で CI を回す
+
+GitHub Actions の無料枠（非公開のリポジトリの分）を使い切ったときなどに、生成先の CI（`.github/workflows/ci.yml`）を自宅の self-hosted runner で回せる（テンプレート ADR 0013）。切り替えは生成先のリポジトリの変数 `USE_HOME_RUNNER`（Settings → Variables）で行い、ワークフローは書き換えない。
+
+| リポジトリ | `USE_HOME_RUNNER` | 実行先 |
+| --- | --- | --- |
+| 非公開 | `true`（大文字小文字は区別しない） | 自宅の runner（ラベル `self-hosted`・`linux`・`x64`・`home-ci` を全部持つもの）。ただし fork からの PR は GitHub の runner |
+| 非公開 | 無い・`true` 以外 | GitHub の runner（`ubuntu-latest`） |
+| 公開 | 何でも | GitHub の runner |
+
+payload に `repository` の無いイベント（schedule など）も GitHub の runner になる。今の CI は push と pull_request だけで動く。
+
+### 使う前提
+
+- 自宅の runner を付けるのは、非公開で、作者 1 人で、外からの PR（fork からの PR）を受けないリポジトリだけ。
+- PR がワークフローを書き換えれば、`runs-on` に自宅の runner のラベルを直接書いて実行先を変えられる（変数を消していても、runner が登録されていれば届く）。dependabot の PR も、変数が `true` のあいだは人が見る前に自宅の runner で流れる。どちらも承知のうえで使う。ワークフローの式は設定の誤りを防ぐもので、守りの境界は「公開のリポジトリに runner を登録しない」ことと、runner の VM の隔離。
+- 自宅の runner は Ubuntu 24.04 x64 にし、git（2.18 以上）と gh を入れておく。setup-python は runner の tool cache に Python を入れる。GitHub の runner でだけ要る手順（sudo でパッケージを入れるなど）は `if: runner.environment == 'github-hosted'` で分け、自宅の runner には先に入れておく。
+
+### 切り替える・戻す
+
+```bash
+gh variable set USE_HOME_RUNNER --body true -R <owner>/<repo>   # 自宅の runner に切り替える（runner を登録してから）
+gh variable delete USE_HOME_RUNNER -R <owner>/<repo>            # GitHub の runner に戻す（false にしてもよい）
+```
+
+- 自宅の runner が止まっていると、ジョブは GitHub の runner に移らずに待つ（24 時間で取り消される）。変数を消しても、もう待っているジョブは移らない。変数を消すか `false` にしたあと、待っている実行を `gh run cancel <id> -R <owner>/<repo>` で取り消し、新しく push するか PR を閉じて開き直して、CI を流し直す。
+- 無料枠が戻ったら、変数を消すか `false` にする。しばらく使わないなら、runner の登録も外す。self-hosted の runner は 14 日を超えて GitHub につながらないと GitHub から消えるので、止めたまま 14 日を過ぎたら、使い直すときに登録し直す。
+- 非公開のリポジトリを公開に変える前に、変数を消し、そのリポジトリから自宅の runner の登録を外す（Settings → Actions → Runners → Remove）。
+
+### 自宅の runner の手入れ
+
+- setup-uv の GitHub のキャッシュは自宅の runner では使わず、runner の利用者の uv のキャッシュ（`~/.cache/uv`、または runner の `.env` の `UV_CACHE_DIR`）がジョブをまたいで残る。ふくらむので、runner の側で `uv cache prune` を定期的に流す。
+
 ## 既にあるプロジェクトに入れる
 
 テンプレートから作っていないプロジェクトや、copier に移る前（v1.0.0 より前）にこのテンプレートから作ったプロジェクトに入れるときは、上書きしてから差分を選び戻す。
