@@ -186,10 +186,11 @@ jobs:
           else
             where="全部は 1 MiB を超えて Summary にも載らないので、PR を分けて流し直す"
           fi
-          # コメントの上限（65,536 文字）に収める。コードブロックや文字の途中で切らないよう、収まる最後の生き残りの </details> の行で切る
+          # コメントの上限（65,536 文字）に収める。コードブロックや文字の途中で切らないよう、60,000 バイトに収まる最後の </details> の行で切る
+          # 1 つ目の <details> から収まらないときは、その手前（集計の文）までにする
           if [ "$(wc -c < mutation.md)" -gt 60000 ]; then
-            keep=$(head -c 60000 mutation.md | grep -n '^</details>$' | tail -n 1 | cut -d: -f1)
-            head -n "${keep:-5}" mutation.md > mutation.tmp && printf '\n\n（長いので、ここから先は省いた。%s）\n' "$where" >> mutation.tmp
+            keep=$(LC_ALL=C awk '{ n += length($0) + 1 } n > 60000 { exit } /^<details>/ && !h { h = NR - 1 } $0 == "</details>" { k = NR } END { print (k ? k : (h ? h : NR - 1)) }' mutation.md)
+            head -n "$keep" mutation.md > mutation.tmp && printf '\n\n（長いので、ここから先は省いた。%s）\n' "$where" >> mutation.tmp
             mv mutation.tmp mutation.md
           fi
           id=$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments" --paginate \
