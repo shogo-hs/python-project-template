@@ -70,7 +70,7 @@ gh variable set USE_HOME_RUNNER --body mutation -R <owner>/<repo>   # mutation �
 gh variable delete USE_HOME_RUNNER -R <owner>/<repo>                # 全部 GitHub の runner に戻す（false にしてもよい）
 ```
 
-- mutation ジョブを自宅の runner で回すリポジトリ（`true` か `mutation`）では、Linux PC が落ちているあいだ mutation ジョブは待ち、CI は必須なので PR のマージも待つ。`mutation` なら、mutation ジョブは下書きの PR では走らず、quality と code-graph は GitHub の runner で終わるので、作業中の push は止まらない（`true` なら、下書きでも quality と code-graph が自宅の runner を待つ）。
+- mutation ジョブを自宅の runner で回すリポジトリ（`true` か `mutation`）では、自宅の runner が止まっているあいだ mutation ジョブは待ち、CI は必須なので PR のマージも待つ。`mutation` なら、mutation ジョブは下書きの PR では走らず、quality と code-graph は GitHub の runner で終わるので、作業中の push は止まらない（`true` なら、下書きでも quality と code-graph が自宅の runner を待つ）。
 - 自宅の runner が止まっていると、ジョブは GitHub の runner に移らずに待つ（24 時間で取り消される）。変数を消しても、もう待っているジョブは移らない。変数を消すか `false` にしたあと、待っている実行を `gh run cancel <id> -R <owner>/<repo>` で取り消し、新しく push するか PR を閉じて開き直して、CI を流し直す。
 - 無料枠が戻ったら、変異テストを自宅で回し続けるなら `mutation` に変える（quality と code-graph は GitHub の runner に戻る）。全部戻すなら変数を消すか `false` にし（リポジトリの変数 `MUTATION_TIMEOUT_MINUTES` を入れていたら消す。入れたままだと GitHub の runner でもその時間まで走る）、しばらく使わないなら runner の登録も外す。self-hosted の runner は 14 日を超えて GitHub につながらないと GitHub から消えるので、止めたまま 14 日を過ぎたら、使い直すときに登録し直す。
 - 非公開のリポジトリを公開に変える前に、変数を消し、そのリポジトリから自宅の runner の登録を外す（Settings → Actions → Runners → Remove）。

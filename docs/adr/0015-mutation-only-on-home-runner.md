@@ -38,12 +38,13 @@
 ## 4. 影響
 
 - コードへの影響: `project/.github/workflows/ci.yml` の mutation ジョブの `runs-on` と、冒頭のコメント。`MUTATION_TIMEOUT_MINUTES` を、ワークフロー全体の `env` から変異を流すステップの `env` に移した（`runner` はステップでしか読めない）。`USE_HOME_RUNNER=true` のリポジトリの実行先は変わらない（時間の上限は、変数を入れていなければ 15 分から 60 分に延びる）。
-- 運用への影響: mutation を自宅にしたリポジトリ（`true` か `mutation`）では、Linux PC が落ちているあいだ mutation ジョブは自宅の runner を待ち（self-hosted のジョブは 24 時間で取り消される）、CI は必須なので PR のマージも待つ。待っているあいだも、変異テストを手元で流して代わりにはしない（ADR 0014）。`mutation` なら、mutation ジョブは下書きの PR では走らず、quality と code-graph は GitHub の runner で終わるので、作業中の push は止まらない（`true` なら、下書きでも quality と code-graph が自宅の runner を待つ）。
+- 運用への影響: mutation を自宅にしたリポジトリ（`true` か `mutation`）では、自宅の runner が止まっているあいだ mutation ジョブは自宅の runner を待ち（self-hosted のジョブは 24 時間で取り消される）、CI は必須なので PR のマージも待つ。待っているあいだも、変異テストを手元で流して代わりにはしない（ADR 0014）。`mutation` なら、mutation ジョブは下書きの PR では走らず、quality と code-graph は GitHub の runner で終わるので、作業中の push は止まらない（`true` なら、下書きでも quality と code-graph が自宅の runner を待つ）。
 - ドキュメントへの影響: 根の `README.md`（自宅の self-hosted runner で CI を回す）、`project/AGENTS.md`（テストの節）。
 
 ## 5. フォローアップ
 
 - [ ] 無料枠が戻ったら、relkb・exocortex の `USE_HOME_RUNNER` を `true` から `mutation` に変える。
+- [ ] `USE_HOME_RUNNER` を `mutation` に変えるのは、この版（`mutation` の値を読む `ci.yml`）を取り込んだあとにする（ADR 0014 のフォローアップと同じ）。
 - [ ] relkb・exocortex がこの版を取り込んだら、リポジトリの変数 `MUTATION_TIMEOUT_MINUTES`（60）を消す。
 
 ## 6. 変更履歴
