@@ -42,3 +42,4 @@
 - [0012: ミューテーションテストで流す変異を、PR で足した・変えた行に入るものに絞る](./0012-mutation-testing-on-changed-lines.md) - 承認済み(accepted)
 - [0013: 生成先の CI の実行先を、非公開のリポジトリだけリポジトリの変数で自宅の self-hosted runner に切り替えられるようにする](./0013-switch-to-home-runner-by-variable.md) - 承認済み(accepted)
 - [0014: 変異テストは手元で流さず、CI の mutation ジョブの結果だけを見る](./0014-mutation-testing-ci-only.md) - 承認済み(accepted)
+- [0015: mutation ジョブだけを自宅の self-hosted runner で回せるようにする](./0015-mutation-only-on-home-runner.md) - 承認済み(accepted)

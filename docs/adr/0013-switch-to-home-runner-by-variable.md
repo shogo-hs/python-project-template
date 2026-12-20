@@ -3,14 +3,14 @@
 最終更新: 2026-12-20
 - ステータス: 承認済み(accepted)
 - 決定者: shogo-hs
-- 関連: [ADR 0003](./0003-expand-ci-quality-gates.md), [ADR 0008](./0008-distribute-with-copier.md), [ADR 0009](./0009-pin-python-version.md)
+- 関連: [ADR 0003](./0003-expand-ci-quality-gates.md), [ADR 0008](./0008-distribute-with-copier.md), [ADR 0009](./0009-pin-python-version.md), [ADR 0015](./0015-mutation-only-on-home-runner.md)（値 `mutation` を足した）
 
 ## 1. 文脈
 
 - 2026-12 に、個人アカウントの GitHub Actions の無料枠（非公開のリポジトリの分、月 2,000 分）を使い切った。生成先の CI は必須（`project/AGENTS.md`）なので、枠が戻るまで非公開のリポジトリの PR をマージできない。公開のリポジトリは GitHub の runner が無料なので困らない。
 - 自宅の Linux PC の VM に self-hosted runner（ラベル `home-ci`）を置き、非公開のリポジトリの CI をそこで回す。枠が戻ったら GitHub の runner に戻したい。
 - 生成先の CI（`project/.github/workflows/ci.yml`）はテンプレートに追従するので、切り替えの仕組みはテンプレートに入れ、どのリポジトリで使うかは各リポジトリで決めたい。
-- 使う前提: 自宅の runner を付けるのは、非公開で、作者 1 人で、外からの PR（fork からの PR）を受けないリポジトリだけ。PR がワークフローを書き換えれば、`runs-on` に自宅の runner のラベルを直接書いて実行先を変えられる（変数を消していても、runner が登録されていれば届く）ことは承知のうえで使う。dependabot の PR も同じリポジトリのブランチから来るので、変数が `true` のあいだは、人が見る前に自宅の runner で流れる。ワークフローの式は設定の誤りを防ぐためのもので、守りの境界は「公開のリポジトリに runner を登録しない」ことと、runner の VM の隔離にある。
+- 使う前提: 自宅の runner を付けるのは、非公開で、作者 1 人で、外からの PR（fork からの PR）を受けないリポジトリだけ。PR がワークフローを書き換えれば、`runs-on` に自宅の runner のラベルを直接書いて実行先を変えられる（変数を消していても、runner が登録されていれば届く）ことは承知のうえで使う。dependabot の PR も同じリポジトリのブランチから来るので、変数が `true`（ADR 0015 の `mutation` なら mutation ジョブ）のあいだは、人が見る前に自宅の runner で流れる。ワークフローの式は設定の誤りを防ぐためのもので、守りの境界は「公開のリポジトリに runner を登録しない」ことと、runner の VM の隔離にある。
 - `runs-on` で使える文脈は `github`・`needs`・`strategy`・`matrix`・`vars`・`inputs` で、`env` と `runner` は使えない（GitHub Docs の Contexts reference）。`github.event.repository.private` は、push と pull_request のどちらの payload にもある（webhook の payload の repository は必須で、`private` も必須の項目。octokit/webhooks の payload の型）。schedule には webhook の payload が無い（GitHub Docs の Events that trigger workflows）。式の文字列の比較は大文字小文字を区別しない（GitHub Docs の Expressions）。
 - self-hosted の runner は、GitHub の runner と違ってジョブごとにまっさらにならない。checkout が掃除するのはリポジトリの作業ツリーの中だけで、その外に作った `../base`（mutation と code-graph の比較用の worktree）は次のジョブに残り、`git worktree add ../base` が `already exists` で落ちる。
 
@@ -64,3 +64,4 @@
 ## 6. 変更履歴
 
 - 2026-12-20: 初版作成。
+- 2026-12-20: `USE_HOME_RUNNER` に値 `mutation`（mutation ジョブだけを自宅の runner で回す）を足した（[ADR 0015](./0015-mutation-only-on-home-runner.md)）。`true` の意味と、非公開・同じリポジトリの PR だけという条件は変えていない。

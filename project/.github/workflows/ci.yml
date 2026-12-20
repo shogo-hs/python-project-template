@@ -19,9 +19,9 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
-# 各ジョブの実行先。非公開のリポジトリで、リポジトリの変数 USE_HOME_RUNNER が true（大文字小文字は区別しない）のときだけ、
-# 自宅の self-hosted runner（ラベル home-ci）で流す。PR は、同じリポジトリのブランチからのものだけ（fork からの PR は GitHub の runner）。
-# 公開のリポジトリ・変数が無いか true 以外・payload に repository の無いイベント（schedule など）は GitHub の runner（テンプレート ADR 0013）
+# 各ジョブの実行先。非公開のリポジトリで、リポジトリの変数 USE_HOME_RUNNER が true なら 3 つのジョブとも、mutation なら mutation ジョブだけを、
+# 自宅の self-hosted runner（ラベル home-ci）で流す（値の大文字小文字は区別しない）。PR は、同じリポジトリのブランチからのものだけ（fork からの PR は GitHub の runner）。
+# 公開のリポジトリ・変数が無いかほかの値・payload に repository の無いイベント（schedule など）は GitHub の runner（テンプレート ADR 0013・0015）
 jobs:
   quality:
     runs-on: >-
@@ -70,7 +70,7 @@ jobs:
   mutation:
     if: github.event_name == 'pull_request' && !github.event.pull_request.draft && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: >-
-      ${{ fromJSON(github.event.repository.private && vars.USE_HOME_RUNNER == 'true'
+      ${{ fromJSON(github.event.repository.private && (vars.USE_HOME_RUNNER == 'true' || vars.USE_HOME_RUNNER == 'mutation')
       && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
       && '["self-hosted","linux","x64","home-ci"]' || '["ubuntu-latest"]') }}
     permissions:

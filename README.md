@@ -43,31 +43,37 @@ README・vision.md・`docs/adr/`（README・0001・0002）・`.env.example`・sm
 
 ## 自宅の self-hosted runner で CI を回す
 
-GitHub Actions の無料枠（非公開のリポジトリの分）を使い切ったときなどに、生成先の CI（`.github/workflows/ci.yml`）を自宅の self-hosted runner で回せる（テンプレート ADR 0013）。切り替えは生成先のリポジトリの変数 `USE_HOME_RUNNER`（Settings → Variables）で行い、ワークフローは書き換えない。
+GitHub Actions の無料枠（非公開のリポジトリの分）を使い切ったときなどに、生成先の CI（`.github/workflows/ci.yml`）を自宅の self-hosted runner で回せる（テンプレート ADR 0013・0015）。切り替えは生成先のリポジトリの変数 `USE_HOME_RUNNER`（Settings → Variables）で行い、ワークフローは書き換えない。
 
 | リポジトリ | `USE_HOME_RUNNER` | 実行先 |
 | --- | --- | --- |
-| 非公開 | `true`（大文字小文字は区別しない） | 自宅の runner（ラベル `self-hosted`・`linux`・`x64`・`home-ci` を全部持つもの）。ただし fork からの PR は GitHub の runner |
-| 非公開 | 無い・`true` 以外 | GitHub の runner（`ubuntu-latest`） |
-| 公開 | 何でも | GitHub の runner |
+| 非公開 | `true` | 3 つのジョブ（quality・mutation・code-graph）とも自宅の runner（ラベル `self-hosted`・`linux`・`x64`・`home-ci` を全部持つもの） |
+| 非公開 | `mutation` | mutation ジョブだけ自宅の runner、quality と code-graph は GitHub の runner |
+| 非公開 | 無い・ほかの値 | 全部 GitHub の runner（`ubuntu-latest`） |
+| 公開 | 何でも | 全部 GitHub の runner |
+
+値の大文字小文字は区別しない。fork からの PR は、値が何でも全部 GitHub の runner。
 
 payload に `repository` の無いイベント（schedule など）も GitHub の runner になる。今の CI は push と pull_request だけで動く。
 
 ### 使う前提
 
 - 自宅の runner を付けるのは、非公開で、作者 1 人で、外からの PR（fork からの PR）を受けないリポジトリだけ。
-- PR がワークフローを書き換えれば、`runs-on` に自宅の runner のラベルを直接書いて実行先を変えられる（変数を消していても、runner が登録されていれば届く）。dependabot の PR も、変数が `true` のあいだは人が見る前に自宅の runner で流れる。どちらも承知のうえで使う。ワークフローの式は設定の誤りを防ぐもので、守りの境界は「公開のリポジトリに runner を登録しない」ことと、runner の VM の隔離。
+- PR がワークフローを書き換えれば、`runs-on` に自宅の runner のラベルを直接書いて実行先を変えられる（変数を消していても、runner が登録されていれば届く）。dependabot の PR も、変数が `true` か `mutation` のあいだは人が見る前に自宅の runner で流れる（`mutation` なら mutation ジョブだけ）。どちらも承知のうえで使う。ワークフローの式は設定の誤りを防ぐもので、守りの境界は「公開のリポジトリに runner を登録しない」ことと、runner の VM の隔離。
 - 自宅の runner は Ubuntu 24.04 x64 にし、git（2.18 以上）と gh を入れておく。setup-python は runner の tool cache に Python を入れる。GitHub の runner でだけ要る手順（sudo でパッケージを入れるなど）は `if: runner.environment == 'github-hosted'` で分け、自宅の runner には先に入れておく。
 
 ### 切り替える・戻す
 
 ```bash
-gh variable set USE_HOME_RUNNER --body true -R <owner>/<repo>   # 自宅の runner に切り替える（runner を登録してから）
-gh variable delete USE_HOME_RUNNER -R <owner>/<repo>            # GitHub の runner に戻す（false にしてもよい）
+gh variable set USE_HOME_RUNNER --body true -R <owner>/<repo>       # 3 つのジョブとも自宅の runner にする（runner を登録してから）
+gh variable set USE_HOME_RUNNER --body mutation -R <owner>/<repo>   # mutation ジョブだけ自宅の runner にする
+gh variable delete USE_HOME_RUNNER -R <owner>/<repo>                # 全部 GitHub の runner に戻す（false にしてもよい）
+gh variable set MUTATION_TIMEOUT_MINUTES --body 60 -R <owner>/<repo>   # 自宅の runner で mutation を回すときに勧める上限（テンプレートの既定は 15 分）
 ```
 
+- mutation ジョブを自宅の runner で回すリポジトリ（`true` か `mutation`）では、Linux PC が落ちているあいだ mutation ジョブは待ち、CI は必須なので PR のマージも待つ。mutation ジョブは下書きの PR では走らないので、作業中の push は止まらない。
 - 自宅の runner が止まっていると、ジョブは GitHub の runner に移らずに待つ（24 時間で取り消される）。変数を消しても、もう待っているジョブは移らない。変数を消すか `false` にしたあと、待っている実行を `gh run cancel <id> -R <owner>/<repo>` で取り消し、新しく push するか PR を閉じて開き直して、CI を流し直す。
-- 無料枠が戻ったら、変数を消すか `false` にする。しばらく使わないなら、runner の登録も外す。self-hosted の runner は 14 日を超えて GitHub につながらないと GitHub から消えるので、止めたまま 14 日を過ぎたら、使い直すときに登録し直す。
+- 無料枠が戻ったら、変異テストを自宅で回し続けるなら `mutation` に変える（quality と code-graph は GitHub の runner に戻る）。全部戻すなら変数を消すか `false` にし、しばらく使わないなら runner の登録も外す。self-hosted の runner は 14 日を超えて GitHub につながらないと GitHub から消えるので、止めたまま 14 日を過ぎたら、使い直すときに登録し直す。
 - 非公開のリポジトリを公開に変える前に、変数を消し、そのリポジトリから自宅の runner の登録を外す（Settings → Actions → Runners → Remove）。
 
 ### 自宅の runner の手入れ
