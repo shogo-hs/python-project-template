@@ -3,7 +3,7 @@
 最終更新: 2026-11-29
 - ステータス: 承認済み(accepted)
 - 決定者: shogo-hs
-- 関連: [ADR 0011](./0011-mutation-testing-on-changed-functions.md)（流す範囲とコメントの数え方を置き換える。時間の上限と下書きの扱いは引き継ぐ）, [ADR 0010](./0010-mutation-testing-on-changed-modules.md), [ADR 0014](./0014-mutation-testing-ci-only.md)（手元で流す決まりを置き換えた。「出なくなるもの」を手元で流す案内も、ふだんは使わない）
+- 関連: [ADR 0011](./0011-mutation-testing-on-changed-functions.md)（流す範囲とコメントの数え方を置き換える。時間の上限と下書きの扱いは引き継ぐ）, [ADR 0010](./0010-mutation-testing-on-changed-modules.md), [ADR 0014](./0014-mutation-testing-ci-only.md)（手元で流す決まりを置き換えた。手元で流すのは、CI が「確かめていない変異」として名前を出した分だけ。「出なくなるもの」を手元で流す案内は使わない）, [ADR 0015](./0015-mutation-only-on-home-runner.md)（時間の上限の既定を、runner で分けた）
 
 ## 1. 文脈
 
@@ -61,3 +61,4 @@
 ## 6. 変更履歴
 
 - 2026-11-29: 初版作成。
+- 2026-12-20: 手元で流す決まりを ADR 0014 で、時間の上限の既定を ADR 0015 で置き換えたことを、関連に書いた。

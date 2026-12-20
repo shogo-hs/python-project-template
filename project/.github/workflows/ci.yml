@@ -109,7 +109,7 @@ jobs:
           echo "<!-- mutation-survivors -->"
           echo "## ミューテーションテスト"
           echo
-          echo "対象のコミット: ${HEAD_SHA}"
+          echo "PR の先端: ${HEAD_SHA}（流したのは、それと base の merge commit ${GITHUB_SHA}）"
           echo
           if [ ${#functions[@]} -eq 0 ]; then
             echo "src/ の関数・メソッドの中身に変更が無いので、変異を入れていない。"
@@ -180,11 +180,17 @@ jobs:
           PR: ${{ github.event.pull_request.number }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
-          # 切り詰める前の全部を、ジョブの Summary に残す
-          cat mutation.md >> "$GITHUB_STEP_SUMMARY"
-          # コメントの上限（65,536 文字）に収める
+          # 切り詰める前の全部を、ジョブの Summary に残す（Summary の上限は 1 ステップ 1 MiB）
+          if [ "$(wc -c < mutation.md)" -le 1000000 ]; then
+            cat mutation.md >> "$GITHUB_STEP_SUMMARY"
+            where="全部は $RUN_URL の Summary にある"
+          else
+            where="全部は 1 MiB を超えて Summary にも載らないので、PR を分けて流し直す"
+          fi
+          # コメントの上限（65,536 文字）に収める。コードブロックや文字の途中で切らないよう、収まる最後の生き残りの </details> の行で切る
           if [ "$(wc -c < mutation.md)" -gt 60000 ]; then
-            head -c 60000 mutation.md > mutation.tmp && printf '\n\n（長いので、ここから先は省いた。全部は %s の Summary にある）\n' "$RUN_URL" >> mutation.tmp
+            keep=$(head -c 60000 mutation.md | grep -n '^</details>$' | tail -n 1 | cut -d: -f1)
+            head -n "${keep:-5}" mutation.md > mutation.tmp && printf '\n\n（長いので、ここから先は省いた。%s）\n' "$where" >> mutation.tmp
             mv mutation.tmp mutation.md
           fi
           id=$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments" --paginate \

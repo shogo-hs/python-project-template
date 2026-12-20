@@ -30,7 +30,7 @@
 
 ## 4. 影響
 
-- コードへの影響: `project/AGENTS.md`・`project/README.md.jinja`・`project/.github/pull_request_template.md`・`project/.github/workflows/ci.yml`（コメントの文言だけ。ジョブの動きは変えない）。
+- コードへの影響: `project/AGENTS.md`・`project/README.md.jinja`・`project/.github/pull_request_template.md`・`project/.github/workflows/ci.yml`（コメントの文言、コメントに PR の先端と流した commit を書く、切り詰める前の全部をジョブの Summary に残す（1 MiB まで）、生き残りの区切りで切り詰める。変異の選び方と流し方は変えない）。
 - 運用への影響: 生き残りを見るのは、下書きを外したあとの CI のコメントだけになる。fork からの PR では `mutation` ジョブが走らないので、変異テストの結果は出ない（前は手元で流す決まりだったが、外した。生成先は外からの PR を受けない前提で使っている）。CI の結果のファイルが打ち切りで壊れたときは、ジョブを流し直す。
 - ドキュメントへの影響: 上のファイル。`README.md.jinja` はチームのファイルなので、既にあるプロジェクトには届かない（新しく作るプロジェクトだけ）。既にあるプロジェクトは、テンプレートの更新で `AGENTS.md`・PR のテンプレート・`ci.yml` が変わる。
 
