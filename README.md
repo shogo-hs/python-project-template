@@ -41,6 +41,26 @@ uvx copier update --defaults # 作業ツリーが空の状態で流す。衝突�
 
 README・vision.md・`docs/adr/`（README・0001・0002）・`.env.example`・smoke テスト・Issue のテンプレートはチームのもので、更新では扱わない（消してあっても作り直さない）。`copier recopy` は使わない（生成のやり直しとして扱われ、チームが消したファイルが戻る）。それ以外（AGENTS.md・手順書・`tools/`・CI・pre-commit・pyproject.toml・PR のテンプレート）はテンプレートに追従する。
 
+## 自宅の self-hosted runner で CI を回す
+
+GitHub Actions の無料枠（非公開のリポジトリの分）を使い切ったときなどに、生成先の CI（`.github/workflows/ci.yml`）を自宅の self-hosted runner で回せる（テンプレート ADR 0013）。切り替えは生成先のリポジトリの変数 `USE_HOME_RUNNER`（Settings → Variables）で行い、ワークフローは書き換えない。
+
+| リポジトリ | `USE_HOME_RUNNER` | 実行先 |
+| --- | --- | --- |
+| 非公開 | `true` | 自宅の runner（ラベル `self-hosted`・`linux`・`x64`・`home-ci` を全部持つもの） |
+| 非公開 | 無い・`true` 以外 | GitHub の runner（`ubuntu-latest`） |
+| 公開 | 何でも | GitHub の runner |
+
+```bash
+gh variable set USE_HOME_RUNNER --body true -R <owner>/<repo>   # 自宅の runner に切り替える（runner を登録してから）
+gh variable delete USE_HOME_RUNNER -R <owner>/<repo>            # GitHub の runner に戻す（無料枠が戻ったら。false にしてもよい）
+```
+
+- 自宅の runner は Ubuntu 24.04 x64 にし、git（2.18 以上）と gh を入れておく。setup-python は runner の tool cache に Python を入れる。setup-uv の GitHub のキャッシュは自宅の runner では使わず、uv の手元のキャッシュを使う。
+- 自宅の runner が止まっていると、ジョブは GitHub の runner に移らずに待つ。止めるときは先に変数を消す。
+- GitHub の runner でだけ要る手順（sudo でパッケージを入れるなど）は `if: runner.environment == 'github-hosted'` で分け、自宅の runner には先に入れておく。
+- 非公開のリポジトリを公開に変える前に、そのリポジトリから自宅の runner の登録を外す。
+
 ## 既にあるプロジェクトに入れる
 
 テンプレートから作っていないプロジェクトや、copier に移る前（v1.0.0 より前）にこのテンプレートから作ったプロジェクトに入れるときは、上書きしてから差分を選び戻す。
