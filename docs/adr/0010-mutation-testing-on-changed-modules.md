@@ -39,7 +39,7 @@
 ## 4. 影響
 
 - コードへの影響: `pyproject.toml`（dev 依存・`[tool.mutmut]`・mypy の `exclude`）、`.gitignore`、`.github/workflows/ci.yml`。既存のプロジェクトがテンプレートの更新を取り込むと、次の PR から、触ったモジュールの前からある生き残りもコメントに出る。
-- 運用への影響: `mutation` ジョブには `pull-requests: write` が要る。fork からの PR はトークンが読み取り専用でコメントを書けないため、ジョブの条件で外す。mutmut は fork を使うので Windows では動かない（WSL なら動く）。テストを変えても mutmut の前回の結果は消えないので、手元で流す前に `mutants/` を消す（mutmut の issue #626）。CI は毎回まっさらな状態から流すので、この問題は起きない（ADR 0016 で、同じ PR の push のあいだで結果を持ち越すようにした。mutmut 3.9.0 からは、テストを変えるとそのテストが通っていた関数の結果を消す）。
+- 運用への影響: `mutation` ジョブには `pull-requests: write` が要る。fork からの PR はトークンが読み取り専用でコメントを書けないため、ジョブの条件で外す。mutmut は fork を使うので Windows では動かない（WSL なら動く）。テストを変えても mutmut の前回の結果は消えないので、手元で流す前に `mutants/` を消す（mutmut の issue #626）。CI は毎回まっさらな状態から流すので、この問題は起きない。（2026-12-21 の注: これはこの ADR を書いた時点の挙動。mutmut 3.9.0 からは、テストのファイルを変えるとそのテストが通っていた関数の結果を消す。ADR 0016 で、CI も src/ を変えていない push のあいだだけ結果を持ち越すようにした）
 - ドキュメントへの影響: `project/AGENTS.md`（テストの節）、`project/README.md.jinja`（よく使うコマンド）、PR テンプレートのチェックリスト、根の `README.md`。
 
 ## 5. フォローアップ

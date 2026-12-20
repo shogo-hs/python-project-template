@@ -91,18 +91,30 @@ jobs:
       - name: Sync dependencies
         run: uv sync --locked --dev
 
-      # 同じ PR の前の push の結果を戻す（テンプレート ADR 0016）。戻すのは変異ごとの結果（*.meta）と、どのテストがどの関数を通るかの記録だけ。
-      # mutmut は mutants/ に既にあるファイルを src/ からコピーし直さないので、変異を入れたコードとコピーは戻さず毎回作らせる。
-      # 依存・設定・conftest.py が変わったら鍵が変わり、戻さない。PR をまたいでは戻さない
+      # 前の push の結果を戻してよいかを決める鍵（テンプレート ADR 0016）。src/・tools/・依存と設定・テストの補助（テストのファイル以外の tests/ の中身と conftest.py）の
+      # パスと中身から作る。どれかが変わったら前の結果は戻さず、全部を流す。戻すのは、テストのファイル（test_*.py・*_test.py）だけが変わった push と、
+      # 打ち切りのあとに同じコードで流し直す回。src/ を変えた push で関数ごとに使い直さないのは、mutmut の差分の見分け方では古い結果が残る場合があるため
+      # （pragma: no mutate で変異の番号がずれる・新しい関数を既存のテストが通ることに気づかない・呼び出し先だけの変更に気づかない）
+      - name: Key for mutation results
+        id: carry
+        run: |
+          {
+            git rev-parse HEAD:src HEAD:tools
+            git ls-files -s uv.lock pyproject.toml .python-version conftest.py
+            git ls-files -s tests | grep -Ev '/(test_[^/]*|[^/]*_test)\.py$'
+          } | sha256sum | cut -c1-16 | sed 's/^/key=/' >> "$GITHUB_OUTPUT"
+
+      # 戻すのは変異ごとの結果（mutants/src/**/*.py.meta）と、どのテストがどの関数を通るかの記録（mutants/mutmut-stats.json）だけ。
+      # mutmut は mutants/ に既にあるファイルを src/ からコピーし直さないので、変異を入れたコードとコピーは戻さず毎回作らせる
       - name: Restore mutation results
         id: restore
         uses: actions/cache/restore@v6.1.0
         with:
           path: |
-            mutants/**/*.meta
+            mutants/src/**/*.py.meta
             mutants/mutmut-stats.json
-          key: mutmut-pr${{ github.event.pull_request.number }}-${{ hashFiles('uv.lock', 'pyproject.toml', 'conftest.py', 'tests/**/conftest.py') }}-${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: mutmut-pr${{ github.event.pull_request.number }}-${{ hashFiles('uv.lock', 'pyproject.toml', 'conftest.py', 'tests/**/conftest.py') }}-
+          key: mutmut-pr${{ github.event.pull_request.number }}-${{ steps.carry.outputs.key }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: mutmut-pr${{ github.event.pull_request.number }}-${{ steps.carry.outputs.key }}-
 
       # checkout が取り出すのは PR の merge commit。第 1 親が、比べるべき base になる
       - name: Mutate changed lines
@@ -133,9 +145,13 @@ jobs:
           left() { echo "$((deadline > SECONDS ? deadline - SECONDS : 1))s"; }
           # 上限で打ち切ると 124（TERM で止まらず KILL したら 137）が返る
           stopped() { [ "$1" -eq 124 ] || [ "$1" -eq 137 ]; }
+          # mutmut は読めない .meta を黙って空として扱うので、残す前に結果のファイルが全部読めるかを確かめる
+          readable() {
+            python -c 'import json, pathlib, sys; [json.loads(p.read_text()) for p in [pathlib.Path("mutants/mutmut-stats.json"), *pathlib.Path("mutants/src").rglob("*.py.meta")]]' 2> /dev/null
+          }
           # 1 回目は、どの変異にも合わない名前を渡し、準備だけをさせて止める。mutants/ に変異ごとの元の行が残る
-          # 前の push の結果を戻したときは、準備の中で mutmut が、中身の変わった関数と、変わったテストが通る関数の結果を消し、
-          # どのテストがどの関数を通るかも、新しいテストと変わったテストのファイルの分だけを取り直す
+          # 前の push の結果を戻したときは、準備の中で mutmut が、変えた・消したテストのファイルが通っていた関数の結果と、
+          # 新しいテストが通る関数の生き残りと no tests の結果を消し、どのテストがどの関数を通るかも、そのテストの分だけを取り直す
           status=0
           timeout -k 10 "$(left)" uv run mutmut run __prepare_only__ > mutmut.log 2>&1 || status=$?
           if stopped "$status"; then
@@ -150,18 +166,18 @@ jobs:
           mapfile -t targets < targets.txt
           if [ ${#targets[@]} -eq 0 ]; then
             echo "中身を変えた関数・メソッドは ${#functions[@]} 個あるが、足した・変えた行に入る変異が無いので、流していない（行を消しただけか、mutmut が変異を入れない行だけを変えた）。"
-            echo "save=true" >> "$GITHUB_OUTPUT"
+            if readable; then echo "save=true" >> "$GITHUB_OUTPUT"; fi
             exit 0
           fi
-          # 前の push で結果が出た変異は流し直さない。mutmut は名前を渡すと結果があっても流し直すので、結果の無い変異だけを渡す（テンプレート ADR 0016）
-          if ! uv run mutmut results --all true > before.txt 2> results.err; then
-            cat results.err >&2
-            exit 1
-          fi
-          mapfile -t pending < <(awk -F': ' '
+          # 前の push で結果が出た変異は流し直さない。mutmut は名前を渡すと結果があっても流し直すので、使い直せる結果の無い変異だけを渡す（テンプレート ADR 0016）。
+          # 使い直すのは killed・survived・no tests・skipped・caught by type check だけ。timeout や suspicious は runner の混み具合で出ることがあるので流し直す
+          uv run mutmut results --all true > before.txt
+          awk -F': ' '
             NR == FNR { want[$0]; next }
-            { name = $1; gsub(/ /, "", name); if ((name in want) && $2 == "not checked") print name }
-          ' targets.txt before.txt)
+            { name = $1; gsub(/ /, "", name); if (name in want) { seen[name]; if ($2 !~ /^(killed|survived|no tests|skipped|caught by type check)$/) print name } }
+            END { for (name in want) if (!(name in seen)) print name }
+          ' targets.txt before.txt > pending.txt
+          mapfile -t pending < pending.txt
           status=0
           if [ ${#pending[@]} -gt 0 ]; then
             timeout -k 10 "$(left)" uv run mutmut run "${pending[@]}" > mutmut.log 2>&1 || status=$?
@@ -173,30 +189,32 @@ jobs:
             cat mutmut.log >&2
             exit 1
           fi
-          if ! uv run mutmut results --all true > results.txt 2> results.err; then
-            # 打ち切りが mutmut の結果の書き込みと重なると、結果のファイルが途中で切れて読めなくなる
-            if [ -z "$timed_out" ]; then cat results.err >&2; exit 1; fi
-            echo "足した・変えた行に入る変異は ${#targets[@]} 個ある。${timed_out}ときに mutmut の結果のファイルが壊れ、確かめた分を読めなかった。ジョブを流し直す。"
-            exit 0
-          fi
-          # 結果が読めたときだけ、次の push のために残す（上限で打ち切った回も、確かめた分を残して次は続きから流す）
-          echo "save=true" >> "$GITHUB_OUTPUT"
           # mutmut results は全部の変異を出すので、流した変異の分だけを「状態・関数・変異」の形で取り出す
+          # 打ち切りが mutmut の結果の書き込みと重なると、結果のファイルが途中で切れ、その分の変異が results に出なくなる
+          uv run mutmut results --all true > results.txt 2> results.err || true
           awk -F': ' -v OFS='\t' '
             NR == FNR { want[$0]; next }
             { name = $1; gsub(/ /, "", name); fn = name; sub(/__mutmut_[0-9]+$/, "", fn); if (name in want) print $2, fn, name }
           ' targets.txt results.txt > mutants.tsv
+          if [ "$(wc -l < mutants.tsv)" -ne ${#targets[@]} ] || ! readable; then
+            if [ -z "$timed_out" ]; then cat mutmut.log results.err >&2; exit 1; fi
+            echo "足した・変えた行に入る変異は ${#targets[@]} 個ある。${timed_out}ときに mutmut の結果のファイルが壊れ、確かめた分を読めなかった。ジョブを流し直す。"
+            exit 0
+          fi
+          # 結果が全部読めたときだけ、次の push のために残す（上限で打ち切った回も、確かめた分を残す）
+          echo "save=true" >> "$GITHUB_OUTPUT"
           count() { awk -F'\t' -v s="$1" '$1 == s' mutants.tsv | wc -l; }
-          mapfile -t survived < <(awk -F'\t' '$1 == "survived" { print $3 }' mutants.tsv)
-          echo "中身を変えた関数・メソッド ${#functions[@]} 個のうち $(cut -f2 mutants.tsv | sort -u | wc -l) 個に、PR で足した・変えた行に入る変異が $(wc -l < mutants.tsv) 個あった（変えていない行の変異は流さず、ここにも出さない）。テストが落とせなかった変異が ${#survived[@]} 個、呼ぶテストが無くて確かめられなかった変異が $(count "no tests") 個ある。"
+          awk -F'\t' '$1 == "survived" { print $3 }' mutants.tsv > survived.txt
+          mapfile -t survived < survived.txt
+          echo "中身を変えた関数・メソッド ${#functions[@]} 個のうち $(cut -f2 mutants.tsv | sort -u | wc -l) 個に、PR で足した・変えた行に入る変異が ${#targets[@]} 個あった（変えていない行の変異は流さず、ここにも出さない）。テストが落とせなかった変異が ${#survived[@]} 個、呼ぶテストが無くて確かめられなかった変異が $(count "no tests") 個ある。"
           reused=$(( ${#targets[@]} - ${#pending[@]} ))
           if [ "$reused" -gt 0 ]; then
-            echo "このうち ${reused} 個は、同じ PR の前の push の結果を使い直した（関数の中身が変わっておらず、前の結果がまだ使えると mutmut が判断した分。流していない）。"
+            echo "このうち ${reused} 個は、同じ PR の前の push の結果を使い直した（src/ を変えていない push で、前の結果がまだ使えると mutmut が判断した分。流していない）。"
           fi
           echo "条件・境界・戻り値・順序が変わるものはテストの穴なので、テストを足す。文言だけの変化や、結果の変わらない書き換えは残してよい。"
           if [ -n "$timed_out" ]; then
             echo
-            echo "${timed_out}ので、変異 $(count "not checked") 個は確かめていない。確かめた分は残したので、同じ PR の次の push では残りから流す。手元で流すなら、\`mutants/\` を消してから下の名前だけを \`uv run mutmut run\` に渡し、生き残りを \`uv run mutmut results\`・\`uv run mutmut show <名前>\` で見る（流さなくてもよい。テンプレート ADR 0014）。"
+            echo "${timed_out}ので、変異 $(count "not checked") 個は確かめていない。確かめた分を残せたら、src/ を変えずに push し直したとき残りから流す。手元で流すなら、\`mutants/\` を消してから下の名前だけを \`uv run mutmut run\` に渡し、生き残りを \`uv run mutmut results\`・\`uv run mutmut show <名前>\` で見る（流さなくてもよい。テンプレート ADR 0014）。"
             printf '\n<details><summary>確かめていない変異</summary>\n\n```\n'
             awk -F'\t' '$1 == "not checked" { print $3 }' mutants.tsv
             printf '```\n\n</details>\n'
@@ -207,13 +225,13 @@ jobs:
             printf '```\n\n</details>\n'
           done
 
-      # 次の push のために結果を残す（テンプレート ADR 0016）。結果のファイルが壊れた回とキャンセルされた回は残さない
+      # 次の push のために結果を残す（テンプレート ADR 0016）。結果のファイルが読めない回とキャンセルされた回は残さない
       - name: Save mutation results
         if: steps.mutate.outputs.save == 'true'
         uses: actions/cache/save@v6.1.0
         with:
           path: |
-            mutants/**/*.meta
+            mutants/src/**/*.py.meta
             mutants/mutmut-stats.json
           key: ${{ steps.restore.outputs.cache-primary-key }}
 
