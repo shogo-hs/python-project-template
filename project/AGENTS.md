@@ -49,9 +49,9 @@ Codex と Claude Code が共通で読むエージェント向けの規約（Clau
 - テストは振る舞いを値で確かめる。呼ぶだけのテストや、型・`is not None` だけを確かめるテストでカバレッジを稼がない。
 - 変異テストは CI（`mutation` ジョブ）の結果だけを見る。手元では流さない（テンプレート ADR 0014）。CI は、PR で足した・変えた行にわざと入れた変異のうちテストが落とせなかったものを PR にコメントする（変えた関数の中でも、変えていない行には変異を入れない）。
 - コメントの生き残りのうち、条件・境界・戻り値・順序が変わるものにだけテストを足す。文言だけの変化や結果の変わらない書き換えは残してよく、生き残りを減らすためだけのテスト（help の文言を確かめるなど）は書かない。
-- `mutation` ジョブは、下書き（draft）の PR では走らない。作業中は下書きで push し、見てもらう段で下書きを外す。テストを足したら push し、次の CI のコメントで確かめる。
-- `mutation` ジョブを自宅の self-hosted runner で回すリポジトリ（GitHub のリポジトリの変数 `USE_HOME_RUNNER` が `true` か `mutation`）では、自宅の PC が落ちているあいだ `mutation` ジョブは待ち、PR のマージも待つ。待っているあいだも手元では流さず、CI のコメントを待つ。
-- CI は変異を流すのを上限（既定は 15 分。GitHub のリポジトリの変数 `MUTATION_TIMEOUT_MINUTES` で変えられる）で打ち切る。コメントに「確かめていない変異」が出たときだけ、その名前を手元で `uv run mutmut run` に渡して流してよい（流す前に `mutants/` を消す。テストを変えても前回の結果は消えない）。
+- `mutation` ジョブは、下書き（draft）の PR では走らない。作業中は下書きで push し、見てもらう段で下書きを外す。テストを足したら push し、次の CI のコメントで確かめる。fork からの PR では `mutation` ジョブが走らないので、変異テストの結果は出ない。
+- `mutation` ジョブを自宅の self-hosted runner で回すリポジトリ（GitHub のリポジトリの変数 `USE_HOME_RUNNER` が `true` か `mutation`）では、runner が止まっているあいだ `mutation` ジョブは待ち、PR のマージも待つ。待っているあいだも手元では流さない。`mutation` ジョブが待ったまま進まないときは、利用者に知らせて止まる。
+- CI は変異を流すのを上限（既定は GitHub の runner で 15 分、self-hosted runner で 60 分。GitHub のリポジトリの変数 `MUTATION_TIMEOUT_MINUTES` で変えられる）で打ち切る。コメントに「確かめていない変異」が出たときだけ、その名前を手元で `uv run mutmut run` に渡して流してよい（流す前に `mutants/` を消す。テストを変えても前回の結果は消えない。生き残りは `uv run mutmut results`・`uv run mutmut show <名前>` で見る）。
 
 ## 環境変数と秘密情報
 

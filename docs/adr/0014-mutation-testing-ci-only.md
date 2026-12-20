@@ -2,7 +2,7 @@
 
 最終更新: 2026-12-20
 - ステータス: 承認済み(accepted)
-- 決定者: 長谷川さん（shogo-hs）
+- 決定者: shogo-hs
 - 関連: [ADR 0010](./0010-mutation-testing-on-changed-modules.md), [ADR 0011](./0011-mutation-testing-on-changed-functions.md), [ADR 0012](./0012-mutation-testing-on-changed-lines.md)
 
 ## 1. 文脈
@@ -36,8 +36,10 @@
 
 ## 5. フォローアップ
 
-- [ ] relkb・exocortex にテンプレートの更新を取り込む。
+- [ ] relkb・exocortex にテンプレートの更新を取り込む。`README.md` はテンプレートの更新で変わらないので、各リポジトリの README に残る手元で変異を選んで流す手順は、取り込みの PR で手で直す。
+- [ ] `USE_HOME_RUNNER` を `mutation` に変えるのは、この版（`mutation` の値を読む `ci.yml`）を取り込んだあとにする。前の版の `ci.yml` は `mutation` を読まず、全部のジョブが GitHub の runner になる。
 
 ## 6. 変更履歴
 
 - 2026-12-20: 初版作成。
+- 2026-12-20: レビューを受けて、CI のコメントの「流す」を「流してよい（流さなくてもよい）」に直し、切り詰める前のコメントの全部をジョブの Summary に残すようにし、コメントに対象のコミットを書くようにした。fork からの PR の扱いを PR テンプレートと `AGENTS.md` に書いた。ADR 0011・0012・0013 に置き換えの注を足した。

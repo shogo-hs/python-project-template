@@ -16,7 +16,7 @@
 
 ## 2. 決定
 
-- 生成先の CI の全ジョブの `runs-on` を、次の式にする。非公開のリポジトリで、リポジトリの変数 `USE_HOME_RUNNER` が `true` で、PR なら同じリポジトリのブランチからのときだけ、自宅の runner（`self-hosted`・`linux`・`x64`・`home-ci` を全部持つ runner）。それ以外は `ubuntu-latest`。
+- 生成先の CI の全ジョブの `runs-on` を、次の式にする。非公開のリポジトリで、リポジトリの変数 `USE_HOME_RUNNER` が `true` で、PR なら同じリポジトリのブランチからのときだけ、自宅の runner（`self-hosted`・`linux`・`x64`・`home-ci` を全部持つ runner）。それ以外は `ubuntu-latest`。mutation ジョブだけは値 `mutation` でも自宅の runner にする（ADR 0015 で一部を置き換えた）。
 
   ```yaml
   runs-on: >-
@@ -59,7 +59,7 @@
 ## 5. フォローアップ
 
 - [ ] relkb・exocortex で変数を入れ、自宅の runner で quality・mutation・code-graph が通るかを確かめる（2 回目のジョブで worktree が作れるかも見る）。
-- [ ] 無料枠が戻ったら、変数を消すか `false` にする。
+- [x] ~~無料枠が戻ったら、変数を消すか `false` にする。~~ → ADR 0015 で置き換えた。無料枠が戻ったら `mutation` に変える（mutation ジョブは自宅に残す）。
 
 ## 6. 変更履歴
 

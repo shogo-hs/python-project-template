@@ -3,7 +3,7 @@
 最終更新: 2026-11-29
 - ステータス: 承認済み(accepted)
 - 決定者: shogo-hs
-- 関連: [ADR 0010](./0010-mutation-testing-on-changed-modules.md)（変異を入れる範囲を置き換える。ほかの決定は引き継ぐ）, [ADR 0012](./0012-mutation-testing-on-changed-lines.md)（流す範囲とコメントの数え方を置き換えた）, [ADR 0007](./0007-review-relation-diff-and-complexity-gate.md)
+- 関連: [ADR 0010](./0010-mutation-testing-on-changed-modules.md)（変異を入れる範囲を置き換える。ほかの決定は引き継ぐ）, [ADR 0012](./0012-mutation-testing-on-changed-lines.md)（流す範囲とコメントの数え方を置き換えた）, [ADR 0007](./0007-review-relation-diff-and-complexity-gate.md), [ADR 0014](./0014-mutation-testing-ci-only.md)（手元で流す決まりを置き換えた。手元で流すのは、CI が「確かめていない変異」として名前を出した分だけで、流さなくてもよい）
 
 ## 1. 文脈
 
