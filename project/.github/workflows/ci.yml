@@ -235,7 +235,7 @@ jobs:
           fi
           if [ -n "$timed_out" ]; then
             echo
-            echo "${timed_out}ので、変異 $(count "not checked") 個は確かめていない。確かめた分を残して次の回で戻せたら、テストのファイルだけを変えて push し直すか、ジョブを流し直したとき残りから流す。手元で流すなら、\`mutants/\` を消してから下の名前だけを \`uv run mutmut run\` に渡し、生き残りを \`uv run mutmut results\`・\`uv run mutmut show <名前>\` で見る（流さなくてもよい。テンプレート ADR 0014）。"
+            echo "${timed_out}ので、変異 $(count "not checked") 個は確かめていない。確かめた分を残して次の回で戻せたら、テストのファイルだけを変えて push し直すか、ジョブを流し直したとき残りから流す。手元で流すなら、\`mutants/\` を消してから下の「確かめていない変異」の名前だけを \`uv run mutmut run\` に渡し、生き残りを \`uv run mutmut results\`・\`uv run mutmut show <名前>\` で見る（流さなくてもよい。テンプレート ADR 0014）。"
           fi
           if [ -s abnormal.txt ]; then
             printf '\n<details><summary>時間切れ・異常終了の変異</summary>\n\n```\n'
