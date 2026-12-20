@@ -10,18 +10,13 @@ on:
 permissions:
   contents: read
 
-env:
-  # mutation ジョブが変異を流す時間の上限（分。整数で書く）。超えたら打ち切り、そこまでに確かめた分をコメントする（テンプレート ADR 0011・0012）
-  # 変えるときは、このファイルを書き換えず、リポジトリの変数（Settings → Variables）に同じ名前で入れる
-  MUTATION_TIMEOUT_MINUTES: ${{ vars.MUTATION_TIMEOUT_MINUTES || 15 }}
-
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
-# 各ジョブの実行先。非公開のリポジトリで、リポジトリの変数 USE_HOME_RUNNER が true（大文字小文字は区別しない）のときだけ、
-# 自宅の self-hosted runner（ラベル home-ci）で流す。PR は、同じリポジトリのブランチからのものだけ（fork からの PR は GitHub の runner）。
-# 公開のリポジトリ・変数が無いか true 以外・payload に repository の無いイベント（schedule など）は GitHub の runner（テンプレート ADR 0013）
+# 各ジョブの実行先。非公開のリポジトリで、リポジトリの変数 USE_HOME_RUNNER が true なら 3 つのジョブとも、mutation なら mutation ジョブだけを、
+# 自宅の self-hosted runner（ラベル home-ci）で流す（値の大文字小文字は区別しない）。PR は、同じリポジトリのブランチからのものだけ（fork からの PR は GitHub の runner）。
+# 公開のリポジトリ・変数が無いかほかの値・payload に repository の無いイベント（schedule など）は GitHub の runner（テンプレート ADR 0013・0015）
 jobs:
   quality:
     runs-on: >-
@@ -70,7 +65,7 @@ jobs:
   mutation:
     if: github.event_name == 'pull_request' && !github.event.pull_request.draft && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: >-
-      ${{ fromJSON(github.event.repository.private && vars.USE_HOME_RUNNER == 'true'
+      ${{ fromJSON(github.event.repository.private && (vars.USE_HOME_RUNNER == 'true' || vars.USE_HOME_RUNNER == 'mutation')
       && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
       && '["self-hosted","linux","x64","home-ci"]' || '["ubuntu-latest"]') }}
     permissions:
@@ -98,6 +93,11 @@ jobs:
 
       # checkout が取り出すのは PR の merge commit。第 1 親が、比べるべき base になる
       - name: Mutate changed lines
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          # 変異を流す時間の上限（分。整数で書く）。超えたら打ち切り、そこまでに確かめた分をコメントする（テンプレート ADR 0011・0012・0015）
+          # 既定は GitHub の runner で 15、自宅の self-hosted runner で 60。変えるときは、このファイルを書き換えず、リポジトリの変数（Settings → Variables）に同じ名前で入れる
+          MUTATION_TIMEOUT_MINUTES: ${{ vars.MUTATION_TIMEOUT_MINUTES || (runner.environment == 'self-hosted' && 60 || 15) }}
         run: |
           # self-hosted の runner は作業場所を次のジョブに残すので、毎回空になる runner.temp に置き、前のジョブの登録を消してから足す
           git worktree prune
@@ -107,6 +107,8 @@ jobs:
           exec > mutation.md
           echo "<!-- mutation-survivors -->"
           echo "## ミューテーションテスト"
+          echo
+          echo "PR の先端: ${HEAD_SHA}（流したのは、それと base の merge commit ${GITHUB_SHA}）"
           echo
           if [ ${#functions[@]} -eq 0 ]; then
             echo "src/ の関数・メソッドの中身に変更が無いので、変異を入れていない。"
@@ -146,7 +148,7 @@ jobs:
           if ! uv run mutmut results --all true > results.txt 2> results.err; then
             # 打ち切りが mutmut の結果の書き込みと重なると、結果のファイルが途中で切れて読めなくなる
             if [ -z "$timed_out" ]; then cat results.err >&2; exit 1; fi
-            echo "足した・変えた行に入る変異は ${#targets[@]} 個ある。${timed_out}ときに mutmut の結果のファイルが壊れ、確かめた分を読めなかった。ジョブを流し直すか、手元で \`uv run python tools/changed_functions.py --base <変更前の src> --head src --mutants mutants\` が出す変異の名前を \`uv run mutmut run\` に渡して流す。"
+            echo "足した・変えた行に入る変異は ${#targets[@]} 個ある。${timed_out}ときに mutmut の結果のファイルが壊れ、確かめた分を読めなかった。ジョブを流し直す。"
             exit 0
           fi
           # mutmut results は全部の変異を出すので、流した変異の分だけを「状態・関数・変異」の形で取り出す
@@ -160,7 +162,7 @@ jobs:
           echo "条件・境界・戻り値・順序が変わるものはテストの穴なので、テストを足す。文言だけの変化や、結果の変わらない書き換えは残してよい。"
           if [ -n "$timed_out" ]; then
             echo
-            echo "${timed_out}ので、変異 $(count "not checked") 個は確かめていない。手元で、下の名前を \`uv run mutmut run\` に渡して流す。"
+            echo "${timed_out}ので、変異 $(count "not checked") 個は確かめていない。手元で流すなら、\`mutants/\` を消してから下の名前だけを \`uv run mutmut run\` に渡し、生き残りを \`uv run mutmut results\`・\`uv run mutmut show <名前>\` で見る（流さなくてもよい。テンプレート ADR 0014）。"
             printf '\n<details><summary>確かめていない変異</summary>\n\n```\n'
             awk -F'\t' '$1 == "not checked" { print $3 }' mutants.tsv
             printf '```\n\n</details>\n'
@@ -175,10 +177,20 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}/attempts/${{ github.run_attempt }}
         run: |
-          # コメントの上限（65,536 文字）に収める
+          # 切り詰める前の全部を、ジョブの Summary に残す（Summary の上限は 1 ステップ 1 MiB）
+          if [ "$(wc -c < mutation.md)" -le 1000000 ]; then
+            cat mutation.md >> "$GITHUB_STEP_SUMMARY"
+            where="全部は $RUN_URL の Summary にある"
+          else
+            where="全部は 1 MiB を超えて Summary にも載らないので、PR を分けて流し直す"
+          fi
+          # コメントの上限（65,536 文字）に収める。コードブロックや文字の途中で切らないよう、60,000 バイトに収まる最後の </details> の行で切る
+          # 1 つ目の <details> から収まらないときは、その手前（集計の文）までにする
           if [ "$(wc -c < mutation.md)" -gt 60000 ]; then
-            head -c 60000 mutation.md > mutation.tmp && printf '\n\n（長いので省いた。続きは手元の uv run mutmut results で見る）\n' >> mutation.tmp
+            keep=$(LC_ALL=C awk '{ n += length($0) + 1 } n > 60000 { exit } /^<details>/ && !h { h = NR - 1 } $0 == "</details>" { k = NR } END { print (k ? k : (h ? h : NR - 1)) }' mutation.md)
+            head -n "$keep" mutation.md > mutation.tmp && printf '\n\n（長いので、ここから先は省いた。%s）\n' "$where" >> mutation.tmp
             mv mutation.tmp mutation.md
           fi
           id=$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments" --paginate \
