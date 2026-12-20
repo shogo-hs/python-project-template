@@ -3,7 +3,7 @@
 最終更新: 2026-12-20
 - ステータス: 承認済み(accepted)
 - 決定者: shogo-hs
-- 関連: [ADR 0013](./0013-switch-to-home-runner-by-variable.md)（実行先の切り替え）, [ADR 0014](./0014-mutation-testing-ci-only.md)（変異テストは CI の結果だけを見る）
+- 関連: [ADR 0013](./0013-switch-to-home-runner-by-variable.md)（実行先の切り替え）, [ADR 0014](./0014-mutation-testing-ci-only.md)（変異テストは CI の結果だけを見る）, [ADR 0011](./0011-mutation-testing-on-changed-functions.md)・[ADR 0012](./0012-mutation-testing-on-changed-lines.md)（時間の上限の既定を置き換えた）
 
 ## 1. 文脈
 
