@@ -19,11 +19,15 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
-# 各ジョブの実行先。非公開のリポジトリで、リポジトリの変数 USE_HOME_RUNNER が 'true' のときだけ、
-# 自宅の self-hosted runner（ラベル home-ci）で流す。公開のリポジトリと、変数が無い・'true' 以外のときは GitHub の runner（テンプレート ADR 0013）
+# 各ジョブの実行先。非公開のリポジトリで、リポジトリの変数 USE_HOME_RUNNER が true（大文字小文字は区別しない）のときだけ、
+# 自宅の self-hosted runner（ラベル home-ci）で流す。PR は、同じリポジトリのブランチからのものだけ（fork からの PR は GitHub の runner）。
+# 公開のリポジトリ・変数が無いか true 以外・payload に repository の無いイベント（schedule など）は GitHub の runner（テンプレート ADR 0013）
 jobs:
   quality:
-    runs-on: ${{ fromJSON(github.event.repository.private && vars.USE_HOME_RUNNER == 'true' && '["self-hosted","linux","x64","home-ci"]' || '["ubuntu-latest"]') }}
+    runs-on: >-
+      ${{ fromJSON(github.event.repository.private && vars.USE_HOME_RUNNER == 'true'
+      && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+      && '["self-hosted","linux","x64","home-ci"]' || '["ubuntu-latest"]') }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -65,7 +69,10 @@ jobs:
   # 下書きの PR では走らせない（作業中の push のたびに長いジョブが走るのを避ける。下書きを外すと走る）
   mutation:
     if: github.event_name == 'pull_request' && !github.event.pull_request.draft && github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: ${{ fromJSON(github.event.repository.private && vars.USE_HOME_RUNNER == 'true' && '["self-hosted","linux","x64","home-ci"]' || '["ubuntu-latest"]') }}
+    runs-on: >-
+      ${{ fromJSON(github.event.repository.private && vars.USE_HOME_RUNNER == 'true'
+      && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+      && '["self-hosted","linux","x64","home-ci"]' || '["ubuntu-latest"]') }}
     permissions:
       contents: read
       pull-requests: write
@@ -182,11 +189,19 @@ jobs:
             gh pr comment "$PR" --body-file mutation.md
           fi
 
+      # 比較用の worktree を外す。self-hosted では作業場所が次のジョブに残るため（外せなくても、次のジョブが prune してから足す）
+      - name: Remove base worktree
+        if: always()
+        run: git worktree remove --force "$RUNNER_TEMP/base" || true
+
   # PR ごとに、増えた・消えた関数と依存の増減をレビューする人にコメントで出す（テンプレート ADR 0007）
   code-graph:
     # fork からの PR はトークンが読み取り専用でコメントを書けないので走らせない
     if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: ${{ fromJSON(github.event.repository.private && vars.USE_HOME_RUNNER == 'true' && '["self-hosted","linux","x64","home-ci"]' || '["ubuntu-latest"]') }}
+    runs-on: >-
+      ${{ fromJSON(github.event.repository.private && vars.USE_HOME_RUNNER == 'true'
+      && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+      && '["self-hosted","linux","x64","home-ci"]' || '["ubuntu-latest"]') }}
     permissions:
       contents: read
       pull-requests: write
@@ -221,3 +236,8 @@ jobs:
           else
             gh pr comment "$PR" --body-file code-graph.md
           fi
+
+      # 比較用の worktree を外す。self-hosted では作業場所が次のジョブに残るため（外せなくても、次のジョブが prune してから足す）
+      - name: Remove base worktree
+        if: always()
+        run: git worktree remove --force "$RUNNER_TEMP/base" || true
