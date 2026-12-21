@@ -162,7 +162,9 @@ jobs:
           # 前の push の結果を戻したときは、準備の中で mutmut が、変えた・消したテストのファイルが通っていた関数の結果と、
           # 新しいテストが通る関数の生き残りと no tests の結果を消し、どのテストがどの関数を通るかも、そのテストの分だけを取り直す
           status=0
+          prepare_started=$SECONDS
           timeout -k 10 "$(left)" uv run mutmut run __prepare_only__ > mutmut.log 2>&1 || status=$?
+          prepare_seconds=$((SECONDS - prepare_started))
           if stopped "$status"; then
             echo "中身を変えた関数・メソッドは ${#functions[@]} 個ある。上限の ${MUTATION_TIMEOUT_MINUTES} 分で準備（変異の生成と、どのテストがどの関数を通るかの記録）が終わらず、変異を 1 個も流していない。リポジトリの変数 \`MUTATION_TIMEOUT_MINUTES\` を上げる。"
             exit 0
@@ -188,9 +190,11 @@ jobs:
           ' targets.txt before.txt > pending.txt
           mapfile -t pending < pending.txt
           status=0
+          run_started=$SECONDS
           if [ ${#pending[@]} -gt 0 ]; then
             timeout -k 10 "$(left)" uv run mutmut run "${pending[@]}" > mutmut.log 2>&1 || status=$?
           fi
+          run_seconds=$((SECONDS - run_started))
           timed_out=""
           if stopped "$status"; then
             timed_out="上限の ${MUTATION_TIMEOUT_MINUTES} 分で打ち切った"
@@ -227,6 +231,8 @@ jobs:
           if [ "$reused" -gt 0 ]; then
             echo "このうち ${reused} 個は、同じ PR の前の回の結果を使い直した（テストのファイル以外が前の回と同じで、前の結果がまだ使えると mutmut が判断した分。流していない）。"
           fi
+          # どこに時間がかかったかを残す（次に短くする手を、測って決めるため）。mutmut は変異を CPU の数だけ並べて流す
+          echo "かかった時間: 準備（変異の生成と、どのテストがどの関数を通るかの記録）${prepare_seconds} 秒、変異を流す段 ${run_seconds} 秒（流した変異 ${#pending[@]} 個$( [ ${#pending[@]} -gt 0 ] && awk -v s="$run_seconds" -v n="${#pending[@]}" 'BEGIN { printf "、1 個あたり %.1f 秒", s / n }')、同時に流す数 $(nproc)（CPU の数））。"
           echo "条件・境界・戻り値・順序が変わるものはテストの穴なので、テストを足す。文言だけの変化や、結果の変わらない書き換えは残してよい。"
           awk -F'\t' '$1 ~ /^(timeout|suspicious|segfault|check was interrupted by user)$/ { print $3 " (" $1 ")" }' mutants.tsv > abnormal.txt
           # 件数と説明を先に書き、名前の一覧（details）は後ろに置く（長いコメントは details の区切りで切り詰めるので、説明が消えないように）
